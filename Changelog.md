@@ -1,6 +1,7 @@
 # Changelog
 
-- Unreleased
+- 2026-12-11
+  - Release v2.3.0
   - Replication alerts now say why. The script reads Hyper-V's replication
     health messages (what Hyper-V Manager shows under "View Replication
     Health", e.g. why replication was suspended) into the new field
