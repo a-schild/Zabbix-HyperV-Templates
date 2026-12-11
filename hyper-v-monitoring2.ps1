@@ -650,6 +650,82 @@ function Get-ReplicationSummary {
     return $summary
 }
 
+# Recent Hyper-V errors and warnings, summarised per VM.
+# Get-VMReplication / Measure-VMReplication only tell *that* replication is in
+# trouble ("delayed", "suspended"); the reason - a resized primary disk, an
+# unreachable replica server, a certificate problem, a backup clashing with
+# replication - is only written to the VMMS admin log, on whichever side hit it.
+# One Get-WinEvent per call reads the whole window for the host; events are mapped
+# to VMs by the VM id in the message text, which is locale independent (the VM
+# name is quoted differently per language). Events that only name the VM are
+# therefore missed, but the root-cause events seen so far all carry the id.
+# The newest event is often not the cause (a failed start attempt, a generic
+# "operation aborted"), so instead of "last error" each event id is listed once,
+# with how often and when it last occurred, newest first.
+$script:VmEventLogName = 'Microsoft-Windows-Hyper-V-VMMS-Admin'
+$script:VmEventWindowHours = 24
+$script:VmEventMaxLength = 2000
+
+function Get-VMEventSummaryIndex {
+    $index = @{}
+    $guidPattern = '[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}'
+    try {
+        $events = @(Get-WinEvent -FilterHashtable @{
+            LogName = $script:VmEventLogName
+            Level = 2, 3
+            StartTime = (Get-Date).AddHours(-$script:VmEventWindowHours)
+        } -MaxEvents 1000 -ErrorAction SilentlyContinue)
+    } catch {
+        # "No events were found" is a terminating error in some versions
+        Write-DebugInfo "Could not read ${script:VmEventLogName}: $($_.Exception.Message)"
+        return $index
+    }
+    Write-DebugInfo "Read $($events.Count) events from $($script:VmEventLogName)"
+
+    # vmid -> eventid -> { Count, Last, Message }. Get-WinEvent returns newest
+    # first, so the first event seen for an id is the most recent one.
+    $groups = @{}
+    foreach ($logEvent in $events) {
+        $message = $logEvent.Message
+        if (-not $message) { continue }
+        $vmIds = @([regex]::Matches($message, $guidPattern) | ForEach-Object { $_.Value.ToLowerInvariant() } | Select-Object -Unique)
+        foreach ($vmId in $vmIds) {
+            if (-not $groups.ContainsKey($vmId)) { $groups[$vmId] = [ordered]@{} }
+            $key = [string]$logEvent.Id
+            if ($groups[$vmId].Contains($key)) {
+                $groups[$vmId][$key].Count++
+            } else {
+                $groups[$vmId][$key] = @{
+                    Count = 1
+                    Last = $logEvent.TimeCreated
+                    Message = ($message -replace '\s+', ' ').Trim()
+                }
+            }
+        }
+    }
+
+    foreach ($vmId in $groups.Keys) {
+        $lines = foreach ($key in $groups[$vmId].Keys) {
+            $entry = $groups[$vmId][$key]
+            "{0} x{1} ({2:yyyy-MM-dd HH:mm}): {3}" -f $key, $entry.Count, $entry.Last, $entry.Message
+        }
+        $text = @($lines) -join "`n"
+        if ($text.Length -gt $script:VmEventMaxLength) {
+            $text = $text.Substring(0, $script:VmEventMaxLength - 3) + '...'
+        }
+        $index[$vmId] = $text
+    }
+    return $index
+}
+
+# Look up one VM in an index from Get-VMEventSummaryIndex; "" when it has no events.
+function Get-VMEventSummary {
+    param($Index, $VM)
+    $key = $VM.Id.ToString().ToLowerInvariant()
+    if ($Index -and $Index.ContainsKey($key)) { return $Index[$key] }
+    return ""
+}
+
 # Convert localized terms to English while preserving original values
 function ConvertToEnglish {
     param($Value)
@@ -801,6 +877,9 @@ function Get-VMDiscoveryData {
         } catch {
             Write-DebugInfo "Could not measure replication: $($_.Exception.Message)"
         }
+
+        # Recent Hyper-V errors/warnings for all VMs of the host, one log query.
+        $vmEvents = Get-VMEventSummaryIndex
 
         $discoveryData = @()
 
@@ -1045,6 +1124,7 @@ function Get-VMDiscoveryData {
                 "{#VM.REPLICATION.ERROR.COUNT}" = $replicationSummary.ErrorCount.ToString()
                 "{#VM.REPLICATION.STATS.WINDOW}" = $replicationSummary.StatsWindow.ToString()
                 "{#VM.REPLICATION.HEALTH.DETAILS}" = $replicationSummary.HealthDetails
+                "{#VM.EVENTS}" = Get-VMEventSummary -Index $vmEvents -VM $vm
                 "{#VMHOST.NAME}" = $hostName
                 "{#VMHOST.FQDN}" = $hostFQDN
             }
@@ -1404,6 +1484,7 @@ function Get-VMDetailsById {
         $securityInfo = Get-VMSecurityInfo -VM $vm
         Write-DebugInfo "Getting replication status for $($vm.Name)"
         $replicationSummary = Get-ReplicationSummary -VM $vm
+        $vmEventSummary = Get-VMEventSummary -Index (Get-VMEventSummaryIndex) -VM $vm
 
         # Build network adapter LLD data
         Write-DebugInfo "Building network adapter LLD data for $($vm.Name)"
@@ -1720,6 +1801,7 @@ function Get-VMDetailsById {
                 "{#VM.REPLICATION.ERROR.COUNT}" = $replicationSummary.ErrorCount.ToString()
                 "{#VM.REPLICATION.STATS.WINDOW}" = $replicationSummary.StatsWindow.ToString()
                 "{#VM.REPLICATION.HEALTH.DETAILS}" = $replicationSummary.HealthDetails
+                "{#VM.EVENTS}" = $vmEventSummary
                 "{#VM.INTEGRATION.INFO}" = (ConvertTo-Json -InputObject (Get-IntegrationServiceInfo -Services $vmIntegrationServices) -Compress)
             }
             "networks" = @($networkLLD)

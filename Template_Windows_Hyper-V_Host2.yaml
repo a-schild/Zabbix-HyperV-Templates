@@ -683,15 +683,19 @@ zabbix_export:
                   value: 'Hyper-V Host'
               trigger_prototypes:
                 - uuid: 6fdae3fd74264b19b417697178c45aa4
-                  expression: 'last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.health[{#VM.ID}])="Critical" and length(last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.health.details[{#VM.ID}]))>=0'
+                  expression: 'last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.health[{#VM.ID}])="Critical" and length(last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.health.details[{#VM.ID}]))>=0 and length(last(/Template Windows Hyper-V Host 2/hyperv.vm.events[{#VM.ID}]))>=0'
                   name: 'Replication health {#VM.NAME} critical'
                   opdata: '{ITEM.LASTVALUE2}'
                   priority: HIGH
                   description: |
                     Hyper-V reports the replication of this VM as Critical. The operational
                     data carries Hyper-V's own explanation (e.g. why replication was
-                    suspended). The second condition is always true; it only brings the
-                    details item into the expression so {ITEM.LASTVALUE2} can show it.
+                    suspended). The second and third conditions are always true; they only
+                    bring the details and events items into the expression so the opdata and
+                    this description can show them.
+                    
+                    Hyper-V events (24h):
+                    {ITEM.LASTVALUE3}
                 - uuid: 8d58f44ec9a143258c3103be5ab11037
                   expression: 'last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.health[{#VM.ID}])="Normal"'
                   name: 'Replication health {#VM.NAME} normal'
@@ -699,10 +703,13 @@ zabbix_export:
                   discover: NO_DISCOVER
                   priority: INFO
                 - uuid: bae3bc3117314e7ba4299e1f1ee1e2ff
-                  expression: 'last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.health[{#VM.ID}])="Warning" and length(last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.health.details[{#VM.ID}]))>=0'
+                  expression: 'last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.health[{#VM.ID}])="Warning" and length(last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.health.details[{#VM.ID}]))>=0 and length(last(/Template Windows Hyper-V Host 2/hyperv.vm.events[{#VM.ID}]))>=0'
                   name: 'Replication health {#VM.NAME} warning'
                   opdata: '{ITEM.LASTVALUE2}'
                   priority: WARNING
+                  description: |
+                    Hyper-V events (24h):
+                    {ITEM.LASTVALUE3}
             - uuid: ffeacc1517da4c358ca92616a816a16d
               name: 'Replication health details for {#VM.NAME}'
               type: DEPENDENT
@@ -719,6 +726,8 @@ zabbix_export:
                 or not enabled. The text is written by Windows in the host's language.
                 Shown as operational data on the replication health and suspended
                 triggers, so it reaches notifications via {EVENT.OPDATA}.
+                This says *that* replication is in trouble; the reason is usually in
+                'Hyper-V events (24h)'.
               preprocessing:
                 - type: JAVASCRIPT
                   parameters:
@@ -738,6 +747,66 @@ zabbix_export:
                           var retData = vm[vmDataMacro];
                           // Healthy, not replicated, or an older script that does
                           // not send the field yet: all read as "no details".
+                          if (retData === undefined || retData === null) {
+                            return "";
+                          }
+                          return retData;
+                        }
+                      }
+
+                      var foundIds = [];
+                      for (var i = 0; i < data.length; i++) {
+                        foundIds.push(data[i][vmIdMacro ]);
+                      }
+                      throw "ZBX_UNSUPPORTED: VM ID '" + vmId + "' not found. Found: " + foundIds.join(", ");
+                - type: DISCARD_UNCHANGED_HEARTBEAT
+                  parameters:
+                    - 1d
+              master_item:
+                key: hyperv.discovery.vms
+              tags:
+                - tag: application
+                  value: 'Hyper-V Host'
+            - uuid: cd3db464f5cb4be2ab3c9d8536fd512f
+              name: 'Hyper-V events (24h) for {#VM.NAME}'
+              type: DEPENDENT
+              key: 'hyperv.vm.events[{#VM.ID}]'
+              delay: '0'
+              history: 90d
+              value_type: TEXT
+              trends: '0'
+              description: |
+                Errors and warnings Hyper-V logged for this VM in the last 24 hours, from
+                the Microsoft-Windows-Hyper-V-VMMS-Admin event log of this host. One line
+                per event id: "<id> x<count> (<last occurrence>): <message>", newest
+                first, cut at 2000 characters. Empty when nothing was logged.
+                This is where the reason behind a replication problem shows up (e.g. a
+                resized primary disk, an unreachable replica server, a backup clashing
+                with replication). Hyper-V logs it on the side that hit the problem, so
+                check this item on the primary and the replica host.
+                Events are matched by the VM id in the message; events that only name
+                the VM are not included. The text is in the host's language.
+                The replication triggers reference this item, so notifications can show
+                it through {TRIGGER.DESCRIPTION}.
+              preprocessing:
+                - type: JAVASCRIPT
+                  parameters:
+                    - |
+                      var data = JSON.parse(value);
+                      var vmId = "{#VM.ID}";
+                      var vmIdMacro = "{"+"#"+"VM.ID}";
+                      var vmDataMacro= "{"+"#VM.EVENTS}";
+
+                      if (!data || data.length === 0) {
+                        throw "ZBX_UNSUPPORTED: No vm array found";
+                      }
+
+                      for (var i = 0; i < data.length; i++) {
+                        var vm = data[i];
+                        if (vm[vmIdMacro] === vmId ) {
+                          var retData = vm[vmDataMacro];
+                          // No events, or an older script that does not send
+                          // the field yet: both read as "nothing logged".
                           if (retData === undefined || retData === null) {
                             return "";
                           }
@@ -1089,19 +1158,25 @@ zabbix_export:
                   name: 'Replication state {#VM.NAME} recovery in progress'
                   priority: INFO
                 - uuid: 2c0fc065d19b405c90c51f8b0d905b15
-                  expression: 'last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.state[{#VM.ID}])="ResynchronizeSuspended" and length(last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.health.details[{#VM.ID}]))>=0'
+                  expression: 'last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.state[{#VM.ID}])="ResynchronizeSuspended" and length(last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.health.details[{#VM.ID}]))>=0 and length(last(/Template Windows Hyper-V Host 2/hyperv.vm.events[{#VM.ID}]))>=0'
                   name: 'Replication state {#VM.NAME} resynchronize suspended'
                   opdata: '{ITEM.LASTVALUE2}'
                   priority: WARNING
+                  description: |
+                    Hyper-V events (24h):
+                    {ITEM.LASTVALUE3}
                 - uuid: b56571d500fe4fa284e66a756a5a5520
                   expression: 'last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.state[{#VM.ID}])="Resynchronizing"'
                   name: 'Replication state {#VM.NAME} resynchronizing'
                   priority: INFO
                 - uuid: a243a8f892914ddfa77d502fbe323944
-                  expression: 'last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.state[{#VM.ID}])="Suspended" and length(last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.health.details[{#VM.ID}]))>=0'
+                  expression: 'last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.state[{#VM.ID}])="Suspended" and length(last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.health.details[{#VM.ID}]))>=0 and length(last(/Template Windows Hyper-V Host 2/hyperv.vm.events[{#VM.ID}]))>=0'
                   name: 'Replication state {#VM.NAME} suspended'
                   opdata: '{ITEM.LASTVALUE2}'
                   priority: WARNING
+                  description: |
+                    Hyper-V events (24h):
+                    {ITEM.LASTVALUE3}
                 - uuid: 66bf87e9f97c4fe39916eac115b7125b
                   expression: 'last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.state[{#VM.ID}])="Unknown"'
                   name: 'Replication state {#VM.NAME} unknown'

@@ -140,6 +140,15 @@ item's value in a trigger's operational data, the item must be *in* the expressi
 always-true `and length(last(/…/hyperv.vm.replication.health.details…))>=0` with
 `opdata: '{ITEM.LASTVALUE2}'`. Don't drop that clause as redundant.
 
+**…but the *reason* is only in the event log.** The health details just say "delayed" /
+"suspended". The cause (seen on ZEUS: event 32422, replica write out of range after the primary
+disk was resized) is in `Microsoft-Windows-Hyper-V-VMMS-Admin`, logged on whichever side hit it,
+buried among generic follow-ups (32032/32082/29012/33680 "aborted"). `Get-VMEventSummaryIndex`
+reads that log once per run, maps events to VMs by the VM id in the message (not the name — its
+quoting is localized) and lists each event id once, so the cause isn't hidden behind the newest
+follow-up error. It feeds `{#VM.EVENTS}`; the replication triggers pull it in as the third
+always-true clause and show it via `{ITEM.LASTVALUE3}` in their description.
+
 **VLAN needs no extra cmdlet.** `Get-VMNetworkAdapter` already returns the full VLAN setting
 object on `.VlanSetting` — the same type `Get-VMNetworkAdapterVlan` returns — so mode, native VLAN
 and allowed list are free. `AccessVlanId` on its own is ambiguous: it reads 0 both for an untagged
