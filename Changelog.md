@@ -1,5 +1,33 @@
 # Changelog
 
+- 2026-12-11
+  - Release v2.3.0
+  - Replication alerts now say why. The script reads Hyper-V's replication
+    health messages (what Hyper-V Manager shows under "View Replication
+    Health", e.g. why replication was suspended) into the new field
+    {#VM.REPLICATION.HEALTH.DETAILS}. Both templates get a 'Replication health
+    details' text item, and the replication health Critical/Warning triggers
+    and the host template's 'suspended' / 'resynchronize suspended' triggers
+    show it as operational data, so it reaches notifications through
+    {EVENT.OPDATA}. The text is written by Windows in the host's language.
+    Requires the updated hyper-v-monitoring2.ps1 on every Hyper-V host;
+    with the old script the details item just stays empty.
+  - Those health messages only say *that* replication is delayed or
+    suspended. The reason (a resized primary disk, an unreachable replica
+    server, a backup clashing with replication, ...) is only in the
+    Microsoft-Windows-Hyper-V-VMMS-Admin event log, so the script now reads
+    its errors and warnings, once per run, and maps them to VMs by VM id.
+    The window is 24 hours; while a VM's replication is Warning or Critical
+    it reaches back to an hour before the last successful replication (at
+    most 7 days), because a suspended replication logs nothing new and the
+    cause would otherwise age out. The new field {#VM.EVENTS} lists each
+    event id once with count, last occurrence and message, newest first, cut
+    at 4000 characters; the newest event alone is often just a follow-up
+    error. Both templates get a 'Hyper-V events' text item, and the
+    replication triggers show it in their description, so a notification
+    that includes {TRIGGER.DESCRIPTION} carries the reason. Hyper-V logs on
+    the side that hit the problem: check the primary and the replica VM.
+
 - 2026-11-17
   - Release v2.2.0
   - The trigger 'VM status is not normal' no longer fires during planned

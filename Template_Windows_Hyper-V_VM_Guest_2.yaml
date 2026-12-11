@@ -13,7 +13,7 @@ zabbix_export:
       name: 'Template Windows Hyper-V VM Guest 2'
       vendor:
         name: 'https://github.com/a-schild/Zabbix-HyperV-Templates'
-        version: '2.2.0'
+        version: '2.3.0'
       description: 'Child template, to create new Hyper-V VM monitoring from the "Template Windows HyperV Host 2" template. See https://github.com/a-schild/Zabbix-HyperV-Templates'
       groups:
         - name: 'HyperV VM'
@@ -413,19 +413,101 @@ zabbix_export:
               value: replication
           triggers:
             - uuid: 2939242caab64a7c82dcca276d325c38
-              expression: 'last(/Template Windows Hyper-V VM Guest 2/hyperv.vm.replication.health)="Critical"'
+              expression: 'last(/Template Windows Hyper-V VM Guest 2/hyperv.vm.replication.health)="Critical" and length(last(/Template Windows Hyper-V VM Guest 2/hyperv.vm.replication.health.details))>=0 and length(last(/Template Windows Hyper-V VM Guest 2/hyperv.vm.events))>=0'
               name: 'Hyper-V: replication health critical on {HOST.NAME}'
+              opdata: '{ITEM.LASTVALUE2}'
               priority: HIGH
               description: |
                 Hyper-V reports the replication of this VM as Critical: replication has
                 stopped or is failing repeatedly. The replica is stale from now on.
+                The operational data carries Hyper-V's own explanation. The second and
+                third conditions are always true; they only bring the details and events
+                items into the expression so the opdata and this description can show
+                them.
+
+                Hyper-V events:
+                {ITEM.LASTVALUE3}
             - uuid: 6a0582cee3cd40ff96f07422a355b0cc
-              expression: 'last(/Template Windows Hyper-V VM Guest 2/hyperv.vm.replication.health)="Warning"'
+              expression: 'last(/Template Windows Hyper-V VM Guest 2/hyperv.vm.replication.health)="Warning" and length(last(/Template Windows Hyper-V VM Guest 2/hyperv.vm.replication.health.details))>=0 and length(last(/Template Windows Hyper-V VM Guest 2/hyperv.vm.events))>=0'
               name: 'Hyper-V: replication health warning on {HOST.NAME}'
+              opdata: '{ITEM.LASTVALUE2}'
               priority: WARNING
               description: |
                 Hyper-V reports the replication of this VM as Warning: cycles are being
                 missed or a resynchronization is pending.
+
+                Hyper-V events:
+                {ITEM.LASTVALUE3}
+        - uuid: 511e7c04db314ca086d9b83e4cb2c3d4
+          name: 'Replication: health details'
+          type: DEPENDENT
+          key: hyperv.vm.replication.health.details
+          delay: '0'
+          value_type: TEXT
+          trends: '0'
+          description: |
+            Hyper-V's explanation of the replication health, the same messages Hyper-V
+            Manager shows under "View Replication Health": for example why replication
+            was suspended (replica storage full, non-recoverable failure, ...).
+            Several messages are joined with " | ". Empty when replication is healthy
+            or not enabled. The text is written by Windows in the host's language.
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  // A script older than this template does not send the field yet;
+                  // read that as "no details" instead of making the item (and the
+                  // health triggers that reference it) unsupported.
+                  var info = JSON.parse(value).vm_info;
+                  var details = info ? info["{"+"#"+"VM.REPLICATION.HEALTH.DETAILS}"] : null;
+                  return (details === undefined || details === null) ? "" : String(details);
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          master_item:
+            key: 'hyperv.discovery.vmdetails[{$VM.ID}]'
+          tags:
+            - tag: component
+              value: replication
+        - uuid: 8bb028e0883947acb79cc3b105d00316
+          name: 'Hyper-V events'
+          type: DEPENDENT
+          key: hyperv.vm.events
+          delay: '0'
+          value_type: TEXT
+          trends: '0'
+          description: |
+            Errors and warnings Hyper-V logged for this VM in the
+            Microsoft-Windows-Hyper-V-VMMS-Admin event log of the Hyper-V host: the last 24 hours,
+            or, while replication is Warning/Critical, everything since an hour before the
+            last successful replication (at most 7 days). Once Hyper-V suspends
+            replication it stops logging, so a fixed window would lose the cause.
+            One line per event id: "<id> x<count> (<last occurrence>): <message>",
+            newest first, cut at 4000 characters. Empty when nothing was logged.
+            This is where the reason behind a replication problem shows up (e.g. a
+            resized primary disk, an unreachable replica server, a backup clashing
+            with replication). Hyper-V logs it on the side that hit the problem, so
+            check this item on the primary and on the replica VM.
+            Events are matched by the VM id in the message; events that only name the
+            VM are not included. The text is in the host's language.
+            Refreshed with the details master item, i.e. every {$VM.DETAILS.INTERVAL}.
+          preprocessing:
+            - type: JAVASCRIPT
+              parameters:
+                - |
+                  // A script older than this template does not send the field yet;
+                  // read that as "nothing logged".
+                  var info = JSON.parse(value).vm_info;
+                  var events = info ? info["{"+"#"+"VM.EVENTS}"] : null;
+                  return (events === undefined || events === null) ? "" : String(events);
+            - type: DISCARD_UNCHANGED_HEARTBEAT
+              parameters:
+                - 1d
+          master_item:
+            key: 'hyperv.discovery.vmdetails[{$VM.ID}]'
+          tags:
+            - tag: component
+              value: events
         - uuid: bb03c2a3cb5844708c09d8680e66dc91
           name: 'Replication: frequency'
           type: DEPENDENT
