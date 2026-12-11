@@ -28,7 +28,8 @@ The following parameters are discovered and monitored:
 	* Hyper-V Virtual Storage Device (ops/s and Bytes/s)
 	* Hyper-V Virtual Network Adapter (Bytes/s)
     * Hyper-V VM replication status, including how long ago the last
-      replication completed
+      replication completed and Hyper-V's own explanation when replication is
+      unhealthy or suspended (shown as operational data in the alert)
     * Checkpoints, counted separately from the recovery points Hyper-V Replica
       maintains by itself
 

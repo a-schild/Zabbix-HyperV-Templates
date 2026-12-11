@@ -560,6 +560,10 @@ function Get-ReplicationSummary {
         "MissedCount" = 0
         "ErrorCount" = 0
         "StatsWindow" = 0
+        # Why the health is what it is: the messages Hyper-V Manager shows under
+        # "View Replication Health", e.g. why replication was suspended. Empty when
+        # healthy. Written by Windows in the host's language.
+        "HealthDetails" = ""
     }
 
     try {
@@ -622,6 +626,16 @@ function Get-ReplicationSummary {
                     $window = [int64](New-TimeSpan -Start $stats.MonitoringStartTime -End $stats.MonitoringEndTime).TotalSeconds
                     if ($window -lt 0) { $window = 0 }
                     $summary["StatsWindow"] = $window
+                }
+                # ReplicationHealthDetails is a string[]; a message can span lines.
+                # Flatten to one line per message and join, so it reads well in a
+                # Zabbix notification's operational data.
+                $details = @($stats.ReplicationHealthDetails | Where-Object { $_ } | ForEach-Object {
+                    ($_.ToString() -replace '\s+', ' ').Trim()
+                } | Where-Object { $_ } | Select-Object -Unique)
+                if ($details.Count -gt 0) {
+                    $summary["HealthDetails"] = $details -join ' | '
+                    Write-DebugInfo "    Replication health details: $($summary.HealthDetails)"
                 }
                 Write-DebugInfo "    Replication stats: pending=$($summary.PendingSize)B avgLatency=$($summary.AvgLatency)s missed=$($summary.MissedCount) errors=$($summary.ErrorCount)"
             }
@@ -1030,6 +1044,7 @@ function Get-VMDiscoveryData {
                 "{#VM.REPLICATION.MISSED.COUNT}" = $replicationSummary.MissedCount.ToString()
                 "{#VM.REPLICATION.ERROR.COUNT}" = $replicationSummary.ErrorCount.ToString()
                 "{#VM.REPLICATION.STATS.WINDOW}" = $replicationSummary.StatsWindow.ToString()
+                "{#VM.REPLICATION.HEALTH.DETAILS}" = $replicationSummary.HealthDetails
                 "{#VMHOST.NAME}" = $hostName
                 "{#VMHOST.FQDN}" = $hostFQDN
             }
@@ -1704,6 +1719,7 @@ function Get-VMDetailsById {
                 "{#VM.REPLICATION.MISSED.COUNT}" = $replicationSummary.MissedCount.ToString()
                 "{#VM.REPLICATION.ERROR.COUNT}" = $replicationSummary.ErrorCount.ToString()
                 "{#VM.REPLICATION.STATS.WINDOW}" = $replicationSummary.StatsWindow.ToString()
+                "{#VM.REPLICATION.HEALTH.DETAILS}" = $replicationSummary.HealthDetails
                 "{#VM.INTEGRATION.INFO}" = (ConvertTo-Json -InputObject (Get-IntegrationServiceInfo -Services $vmIntegrationServices) -Compress)
             }
             "networks" = @($networkLLD)

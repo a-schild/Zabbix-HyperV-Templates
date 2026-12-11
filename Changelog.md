@@ -1,5 +1,17 @@
 # Changelog
 
+- Unreleased
+  - Replication alerts now say why. The script reads Hyper-V's replication
+    health messages (what Hyper-V Manager shows under "View Replication
+    Health", e.g. why replication was suspended) into the new field
+    {#VM.REPLICATION.HEALTH.DETAILS}. Both templates get a 'Replication health
+    details' text item, and the replication health Critical/Warning triggers
+    and the host template's 'suspended' / 'resynchronize suspended' triggers
+    show it as operational data, so it reaches notifications through
+    {EVENT.OPDATA}. The text is written by Windows in the host's language.
+    Requires the updated hyper-v-monitoring2.ps1 on every Hyper-V host;
+    with the old script the details item just stays empty.
+
 - 2026-11-17
   - Release v2.2.0
   - The trigger 'VM status is not normal' no longer fires during planned

@@ -133,6 +133,13 @@ data comes from `Get-VMReplication`, never from the VM object. What *is* reliabl
 `MemoryDemand` (populated even with dynamic memory off), `Heartbeat`, `PrimaryOperationalStatus`
 (enum, unlike the localized `Status`) and `SmartPagingFileInUse`.
 
+**The *why* of a replication problem is in `Measure-VMReplication`.** Its
+`ReplicationHealthDetails` (`string[]`, localized) holds the "View Replication Health" messages,
+e.g. why replication was suspended; it is exposed as `{#VM.REPLICATION.HEALTH.DETAILS}`. To show an
+item's value in a trigger's operational data, the item must be *in* the expression, hence the
+always-true `and length(last(/…/hyperv.vm.replication.health.details…))>=0` with
+`opdata: '{ITEM.LASTVALUE2}'`. Don't drop that clause as redundant.
+
 **VLAN needs no extra cmdlet.** `Get-VMNetworkAdapter` already returns the full VLAN setting
 object on `.VlanSetting` — the same type `Get-VMNetworkAdapterVlan` returns — so mode, native VLAN
 and allowed list are free. `AccessVlanId` on its own is ambiguous: it reads 0 both for an untagged
