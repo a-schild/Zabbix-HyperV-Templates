@@ -726,7 +726,9 @@ function Get-VMEventSummaryIndex {
         if ($vmIds.Count -eq 0) { continue }
         # The "(virtual machine ID <guid>)" part is in every message and says
         # nothing new; dropping it keeps more events within the length limit.
-        $text = ($message -replace "\s*\([^()]*$guidPattern[^()]*\)", '' -replace '\s+', ' ').Trim()
+        # Between two sentences ('"VM". (ID ...). Next') that leaves '..', which
+        # the last replace folds back into one period (an ellipsis is kept).
+        $text = ($message -replace "\s*\([^()]*$guidPattern[^()]*\)", '' -replace '\s+', ' ' -replace '(?<!\.)\.\.(?!\.)', '.').Trim()
         foreach ($vmId in $vmIds) {
             $start = if ($WindowStart.ContainsKey($vmId)) { $WindowStart[$vmId] } else { $defaultStart }
             if ($logEvent.TimeCreated -lt $start) { continue }
