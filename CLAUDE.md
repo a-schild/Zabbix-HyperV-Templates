@@ -146,7 +146,10 @@ disk was resized) is in `Microsoft-Windows-Hyper-V-VMMS-Admin`, logged on whiche
 buried among generic follow-ups (32032/32082/29012/33680 "aborted"). `Get-VMEventSummaryIndex`
 reads that log once per run, maps events to VMs by the VM id in the message (not the name — its
 quoting is localized) and lists each event id once, so the cause isn't hidden behind the newest
-follow-up error. It feeds `{#VM.EVENTS}`; the replication triggers pull it in as the third
+follow-up error. The window is 24h, but for a VM whose replication is Warning/Critical it reaches
+back to the last successful replication (`Get-VMEventWindowStart`, max 7 days): once Hyper-V
+suspends replication it stops logging, and on ZEUS the 32422 had aged out of a fixed 24h window the
+next day while replication was still suspended. It feeds `{#VM.EVENTS}`; the replication triggers pull it in as the third
 always-true clause and show it via `{ITEM.LASTVALUE3}` in their description.
 
 **VLAN needs no extra cmdlet.** `Get-VMNetworkAdapter` already returns the full VLAN setting

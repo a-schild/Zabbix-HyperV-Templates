@@ -15,11 +15,14 @@
     suspended. The reason (a resized primary disk, an unreachable replica
     server, a backup clashing with replication, ...) is only in the
     Microsoft-Windows-Hyper-V-VMMS-Admin event log, so the script now reads
-    the errors and warnings of the last 24 hours from it, once per run, and
-    maps them to VMs by VM id. The new field {#VM.EVENTS} lists each event
-    id once with count, last occurrence and message, newest first, cut at
-    2000 characters; the newest event alone is often just a follow-up error.
-    Both templates get a 'Hyper-V events (24h)' text item, and the
+    its errors and warnings, once per run, and maps them to VMs by VM id.
+    The window is 24 hours; while a VM's replication is Warning or Critical
+    it reaches back to an hour before the last successful replication (at
+    most 7 days), because a suspended replication logs nothing new and the
+    cause would otherwise age out. The new field {#VM.EVENTS} lists each
+    event id once with count, last occurrence and message, newest first, cut
+    at 4000 characters; the newest event alone is often just a follow-up
+    error. Both templates get a 'Hyper-V events' text item, and the
     replication triggers show it in their description, so a notification
     that includes {TRIGGER.DESCRIPTION} carries the reason. Hyper-V logs on
     the side that hit the problem: check the primary and the replica VM.

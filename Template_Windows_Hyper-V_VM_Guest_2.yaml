@@ -425,7 +425,7 @@ zabbix_export:
                 items into the expression so the opdata and this description can show
                 them.
 
-                Hyper-V events (24h):
+                Hyper-V events:
                 {ITEM.LASTVALUE3}
             - uuid: 6a0582cee3cd40ff96f07422a355b0cc
               expression: 'last(/Template Windows Hyper-V VM Guest 2/hyperv.vm.replication.health)="Warning" and length(last(/Template Windows Hyper-V VM Guest 2/hyperv.vm.replication.health.details))>=0 and length(last(/Template Windows Hyper-V VM Guest 2/hyperv.vm.events))>=0'
@@ -436,7 +436,7 @@ zabbix_export:
                 Hyper-V reports the replication of this VM as Warning: cycles are being
                 missed or a resynchronization is pending.
 
-                Hyper-V events (24h):
+                Hyper-V events:
                 {ITEM.LASTVALUE3}
         - uuid: 511e7c04db314ca086d9b83e4cb2c3d4
           name: 'Replication: health details'
@@ -470,17 +470,20 @@ zabbix_export:
             - tag: component
               value: replication
         - uuid: 8bb028e0883947acb79cc3b105d00316
-          name: 'Hyper-V events (24h)'
+          name: 'Hyper-V events'
           type: DEPENDENT
           key: hyperv.vm.events
           delay: '0'
           value_type: TEXT
           trends: '0'
           description: |
-            Errors and warnings Hyper-V logged for this VM in the last 24 hours, from
-            the Microsoft-Windows-Hyper-V-VMMS-Admin event log of the Hyper-V host. One
-            line per event id: "<id> x<count> (<last occurrence>): <message>", newest
-            first, cut at 2000 characters. Empty when nothing was logged.
+            Errors and warnings Hyper-V logged for this VM in the
+            Microsoft-Windows-Hyper-V-VMMS-Admin event log of the Hyper-V host: the last 24 hours,
+            or, while replication is Warning/Critical, everything since an hour before the
+            last successful replication (at most 7 days). Once Hyper-V suspends
+            replication it stops logging, so a fixed window would lose the cause.
+            One line per event id: "<id> x<count> (<last occurrence>): <message>",
+            newest first, cut at 4000 characters. Empty when nothing was logged.
             This is where the reason behind a replication problem shows up (e.g. a
             resized primary disk, an unreachable replica server, a backup clashing
             with replication). Hyper-V logs it on the side that hit the problem, so

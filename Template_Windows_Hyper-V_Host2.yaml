@@ -694,7 +694,7 @@ zabbix_export:
                     bring the details and events items into the expression so the opdata and
                     this description can show them.
                     
-                    Hyper-V events (24h):
+                    Hyper-V events:
                     {ITEM.LASTVALUE3}
                 - uuid: 8d58f44ec9a143258c3103be5ab11037
                   expression: 'last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.health[{#VM.ID}])="Normal"'
@@ -708,7 +708,7 @@ zabbix_export:
                   opdata: '{ITEM.LASTVALUE2}'
                   priority: WARNING
                   description: |
-                    Hyper-V events (24h):
+                    Hyper-V events:
                     {ITEM.LASTVALUE3}
             - uuid: ffeacc1517da4c358ca92616a816a16d
               name: 'Replication health details for {#VM.NAME}'
@@ -727,7 +727,7 @@ zabbix_export:
                 Shown as operational data on the replication health and suspended
                 triggers, so it reaches notifications via {EVENT.OPDATA}.
                 This says *that* replication is in trouble; the reason is usually in
-                'Hyper-V events (24h)'.
+                'Hyper-V events'.
               preprocessing:
                 - type: JAVASCRIPT
                   parameters:
@@ -768,7 +768,7 @@ zabbix_export:
                 - tag: application
                   value: 'Hyper-V Host'
             - uuid: cd3db464f5cb4be2ab3c9d8536fd512f
-              name: 'Hyper-V events (24h) for {#VM.NAME}'
+              name: 'Hyper-V events for {#VM.NAME}'
               type: DEPENDENT
               key: 'hyperv.vm.events[{#VM.ID}]'
               delay: '0'
@@ -776,10 +776,13 @@ zabbix_export:
               value_type: TEXT
               trends: '0'
               description: |
-                Errors and warnings Hyper-V logged for this VM in the last 24 hours, from
-                the Microsoft-Windows-Hyper-V-VMMS-Admin event log of this host. One line
-                per event id: "<id> x<count> (<last occurrence>): <message>", newest
-                first, cut at 2000 characters. Empty when nothing was logged.
+                Errors and warnings Hyper-V logged for this VM in the
+                Microsoft-Windows-Hyper-V-VMMS-Admin event log of this host: the last 24 hours,
+                or, while replication is Warning/Critical, everything since an hour before the
+                last successful replication (at most 7 days). Once Hyper-V suspends
+                replication it stops logging, so a fixed window would lose the cause.
+                One line per event id: "<id> x<count> (<last occurrence>): <message>",
+                newest first, cut at 4000 characters. Empty when nothing was logged.
                 This is where the reason behind a replication problem shows up (e.g. a
                 resized primary disk, an unreachable replica server, a backup clashing
                 with replication). Hyper-V logs it on the side that hit the problem, so
@@ -1163,7 +1166,7 @@ zabbix_export:
                   opdata: '{ITEM.LASTVALUE2}'
                   priority: WARNING
                   description: |
-                    Hyper-V events (24h):
+                    Hyper-V events:
                     {ITEM.LASTVALUE3}
                 - uuid: b56571d500fe4fa284e66a756a5a5520
                   expression: 'last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.state[{#VM.ID}])="Resynchronizing"'
@@ -1175,7 +1178,7 @@ zabbix_export:
                   opdata: '{ITEM.LASTVALUE2}'
                   priority: WARNING
                   description: |
-                    Hyper-V events (24h):
+                    Hyper-V events:
                     {ITEM.LASTVALUE3}
                 - uuid: 66bf87e9f97c4fe39916eac115b7125b
                   expression: 'last(/Template Windows Hyper-V Host 2/hyperv.vm.replication.state[{#VM.ID}])="Unknown"'

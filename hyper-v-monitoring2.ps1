@@ -662,25 +662,59 @@ function Get-ReplicationSummary {
 # The newest event is often not the cause (a failed start attempt, a generic
 # "operation aborted"), so instead of "last error" each event id is listed once,
 # with how often and when it last occurred, newest first.
+#
+# The window is 24 hours, except for a VM whose replication is unhealthy: there
+# it reaches back to an hour before the last successful replication (at most
+# $VmEventMaxLookbackDays). Once Hyper-V suspends replication it stops trying and
+# logs nothing new, so a fixed window lets the cause age out while the problem
+# is still there - seen on ZEUS, where the 32422 that suspended replication was
+# gone from the 24h view the next day.
 $script:VmEventLogName = 'Microsoft-Windows-Hyper-V-VMMS-Admin'
 $script:VmEventWindowHours = 24
-$script:VmEventMaxLength = 2000
+$script:VmEventMaxLookbackDays = 7
+$script:VmEventMaxLength = 4000
+$script:VmEventMaxEvents = 5000
 
+# Where the event window of one VM starts. $Health is the replication health
+# (Normal/Warning/Critical/NotApplicable), $LastReplication the time of the last
+# successful replication or $null.
+function Get-VMEventWindowStart {
+    param($Health, $LastReplication)
+    $now = Get-Date
+    $start = $now.AddHours(-$script:VmEventWindowHours)
+    if ($Health -and ($Health.ToString() -in @('Warning', 'Critical'))) {
+        $floor = $now.AddDays(-$script:VmEventMaxLookbackDays)
+        $fromLast = if ($LastReplication) { ([datetime]$LastReplication).AddHours(-1) } else { $floor }
+        if ($fromLast -lt $floor) { $fromLast = $floor }
+        if ($fromLast -lt $start) { $start = $fromLast }
+    }
+    return $start
+}
+
+# Build vmid (lower case) -> summary text for the whole host.
+# $WindowStart maps vmid (lower case) -> [datetime] for VMs that need more than
+# the default window (see Get-VMEventWindowStart); all others get 24 hours.
 function Get-VMEventSummaryIndex {
+    param([hashtable]$WindowStart = @{})
     $index = @{}
     $guidPattern = '[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}'
+    $defaultStart = (Get-Date).AddHours(-$script:VmEventWindowHours)
+    $queryStart = $defaultStart
+    foreach ($start in $WindowStart.Values) {
+        if ($start -and $start -lt $queryStart) { $queryStart = $start }
+    }
     try {
         $events = @(Get-WinEvent -FilterHashtable @{
             LogName = $script:VmEventLogName
             Level = 2, 3
-            StartTime = (Get-Date).AddHours(-$script:VmEventWindowHours)
-        } -MaxEvents 1000 -ErrorAction SilentlyContinue)
+            StartTime = $queryStart
+        } -MaxEvents $script:VmEventMaxEvents -ErrorAction SilentlyContinue)
     } catch {
         # "No events were found" is a terminating error in some versions
         Write-DebugInfo "Could not read ${script:VmEventLogName}: $($_.Exception.Message)"
         return $index
     }
-    Write-DebugInfo "Read $($events.Count) events from $($script:VmEventLogName)"
+    Write-DebugInfo "Read $($events.Count) events from $($script:VmEventLogName) since $queryStart"
 
     # vmid -> eventid -> { Count, Last, Message }. Get-WinEvent returns newest
     # first, so the first event seen for an id is the most recent one.
@@ -689,7 +723,13 @@ function Get-VMEventSummaryIndex {
         $message = $logEvent.Message
         if (-not $message) { continue }
         $vmIds = @([regex]::Matches($message, $guidPattern) | ForEach-Object { $_.Value.ToLowerInvariant() } | Select-Object -Unique)
+        if ($vmIds.Count -eq 0) { continue }
+        # The "(virtual machine ID <guid>)" part is in every message and says
+        # nothing new; dropping it keeps more events within the length limit.
+        $text = ($message -replace "\s*\([^()]*$guidPattern[^()]*\)", '' -replace '\s+', ' ').Trim()
         foreach ($vmId in $vmIds) {
+            $start = if ($WindowStart.ContainsKey($vmId)) { $WindowStart[$vmId] } else { $defaultStart }
+            if ($logEvent.TimeCreated -lt $start) { continue }
             if (-not $groups.ContainsKey($vmId)) { $groups[$vmId] = [ordered]@{} }
             $key = [string]$logEvent.Id
             if ($groups[$vmId].Contains($key)) {
@@ -698,7 +738,7 @@ function Get-VMEventSummaryIndex {
                 $groups[$vmId][$key] = @{
                     Count = 1
                     Last = $logEvent.TimeCreated
-                    Message = ($message -replace '\s+', ' ').Trim()
+                    Message = $text
                 }
             }
         }
@@ -709,11 +749,11 @@ function Get-VMEventSummaryIndex {
             $entry = $groups[$vmId][$key]
             "{0} x{1} ({2:yyyy-MM-dd HH:mm}): {3}" -f $key, $entry.Count, $entry.Last, $entry.Message
         }
-        $text = @($lines) -join "`n"
-        if ($text.Length -gt $script:VmEventMaxLength) {
-            $text = $text.Substring(0, $script:VmEventMaxLength - 3) + '...'
+        $summary = @($lines) -join "`n"
+        if ($summary.Length -gt $script:VmEventMaxLength) {
+            $summary = $summary.Substring(0, $script:VmEventMaxLength - 3) + '...'
         }
-        $index[$vmId] = $text
+        $index[$vmId] = $summary
     }
     return $index
 }
@@ -879,7 +919,12 @@ function Get-VMDiscoveryData {
         }
 
         # Recent Hyper-V errors/warnings for all VMs of the host, one log query.
-        $vmEvents = Get-VMEventSummaryIndex
+        # VMs with unhealthy replication look back to their last good replication.
+        $eventWindowStart = @{}
+        foreach ($stat in $replicationStats.Values) {
+            $eventWindowStart[$stat.VMId.ToString().ToLowerInvariant()] = Get-VMEventWindowStart -Health $stat.ReplicationHealth -LastReplication $stat.LastReplicationTime
+        }
+        $vmEvents = Get-VMEventSummaryIndex -WindowStart $eventWindowStart
 
         $discoveryData = @()
 
@@ -1484,7 +1529,9 @@ function Get-VMDetailsById {
         $securityInfo = Get-VMSecurityInfo -VM $vm
         Write-DebugInfo "Getting replication status for $($vm.Name)"
         $replicationSummary = Get-ReplicationSummary -VM $vm
-        $vmEventSummary = Get-VMEventSummary -Index (Get-VMEventSummaryIndex) -VM $vm
+        $lastReplication = if ($replicationSummary.LastEpoch -gt 0) { (Get-Date).AddSeconds(-$replicationSummary.LastAge) } else { $null }
+        $eventWindowStart = @{ ($vm.Id.ToString().ToLowerInvariant()) = (Get-VMEventWindowStart -Health $replicationSummary.Health -LastReplication $lastReplication) }
+        $vmEventSummary = Get-VMEventSummary -Index (Get-VMEventSummaryIndex -WindowStart $eventWindowStart) -VM $vm
 
         # Build network adapter LLD data
         Write-DebugInfo "Building network adapter LLD data for $($vm.Name)"
