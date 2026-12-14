@@ -157,8 +157,16 @@ object on `.VlanSetting` — the same type `Get-VMNetworkAdapterVlan` returns �
 and allowed list are free. `AccessVlanId` on its own is ambiguous: it reads 0 both for an untagged
 adapter and for a trunk, hence `{#ADAPTER.VLAN.MODE}` alongside it.
 
-**Agent config requirements:** `UnsafeUserParameters=1` (counter paths contain backslashes) and a
-raised agent `Timeout` (15–30s; items are set to `timeout: 30s`).
+**Agent config requirements:** a raised agent `Timeout` (15–30s; items are set to `timeout: 30s`).
+`UnsafeUserParameters` must stay `0`. Older docs said to set it to `1` "because counter paths
+contain backslashes", but that was wrong: `perf_counter_en[]` is a built-in item and that setting
+only filters UserParameter arguments. With `1`, `vmdetails[*]` is a command injection as
+LocalSystem — `$1` sits in a quoted `cmd /C` line, so a key containing `" & …` breaks out. Keep
+every UserParameter argument something the safe filter allows (the VM GUID is), and keep the
+script's `[guid]::TryParse` check on `VmId`.
+
+**Release workflow actions are pinned to commit SHAs** (the job has `contents: write`). When
+bumping one, resolve the new tag with `git ls-remote --tags <repo>` and keep the version comment.
 
 `Developers.md` holds the same hard-won notes from the maintainer's side — read it too.
 

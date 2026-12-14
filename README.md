@@ -142,6 +142,23 @@ with the next VM details run, by default within 29 minutes.
 * Copy provided zabbix agent config file hyper-v.confto the desired location on your HyperV host machine.
    `C:\Program Files\Zabbix Agent 2\zabbix_agent2.d` is the default used in the config file.
 
+* **Leave `UnsafeUserParameters` at `0`** (the agent default). These templates
+  do not need it: the counters use the built-in `perf_counter_en[]` item, and the
+  only value passed to the script is a VM GUID. With `UnsafeUserParameters=1`
+  anyone who can create or test an item for this host in Zabbix, or query the
+  agent from an address listed in `Server=`, can inject shell commands through
+  the `hyperv.discovery.vmdetails[]` key and run them as the agent's service
+  account (usually LocalSystem). Older versions of this guide said to set it
+  to `1` - change it back. Using PSK or certificate encryption between server
+  and agent is recommended as well.
+
+* **Protect the script against modification.** The agent runs it as
+  LocalSystem, so whoever can edit it owns the Hyper-V host. Under
+  `C:\Program Files\` the default permissions are fine. If you place it
+  elsewhere (e.g. `D:\Zabbix\`), make sure only Administrators and SYSTEM can
+  write to the folder and the file - folders on data drives often inherit
+  "Users: create files / modify" from the drive root.
+
 * Optionally, depending your powershell security settings
 Assuming your host is called my-hyperv-hostname, you can create a self siged certificate and sign it as follow:
 ```$cert = New-SelfSignedCertificate -DnsName "my-hyperv-hostname" -type codesigning
@@ -224,10 +241,14 @@ Set-AuthenticodeSignature -Certificate $cert `
   Use the bundled self-signed helper script only when no enterprise PKI is
   available — standing up AD CS just to sign one monitoring script is overkill.
 
-* In case you don't care about security, you can lower the restrictions
-  If you downloaded the script from internet, then make sure windows is not blocking it.
-   
-  `Set-ExecutionPolicy -ExecutionPolicy Unrestricted -Scope LocalMachine`
+* If you cannot sign the script, prefer relaxing the policy for this script
+  only instead of for the whole machine: add `-ExecutionPolicy Bypass` to the
+  three `powershell.exe` command lines in `hyper-v.conf` (right after
+  `-NonInteractive`). Execution policies set by Group Policy still take
+  precedence. If you downloaded the script from the internet, make sure
+  Windows is not blocking it (`Unblock-File`).
+  Avoid `Set-ExecutionPolicy -ExecutionPolicy Unrestricted -Scope LocalMachine`:
+  it lowers the policy for every PowerShell script on the host.
    
 * Restart zabbix agent.
 * Set-up Hyper-V host in Zabbix interface. 

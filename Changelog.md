@@ -1,6 +1,25 @@
 # Changelog
 
 - Unreleased
+  - Security: leave `UnsafeUserParameters` at `0` on the agent. Earlier
+    instructions said to set it to `1`, which is not needed (the counters use
+    the built-in perf_counter_en[] item) and lets anyone who can create an item
+    for the host, or query the agent from an allowed server address, run
+    commands as LocalSystem through the hyperv.discovery.vmdetails[] key. If
+    you followed the old instructions, set it back to `0` and restart the
+    agent. The script now also rejects a VM ID that is not a GUID.
+  - hyper-v.conf starts PowerShell with `-NoProfile -NonInteractive`, so no
+    profile scripts run in the agent's context and startup is a bit faster.
+    Redeploy hyper-v.conf and hyper-v-monitoring2.ps1 to pick this up.
+  - ZabbixAgentScriptSigner.ps1: stops before trusting the certificate if the
+    script did not end up signed by it, creates the private key as
+    non-exportable, and only reuses a certificate whose subject matches
+    exactly.
+  - README: guidance on protecting the script's folder when it is not under
+    Program Files, and on relaxing the execution policy per command line
+    instead of machine-wide.
+  - Release workflow: actions pinned to commit SHAs, third-party zip action
+    replaced by the runner's zip.
   - The host memory pressure triggers no longer flap around 80% (#73). They
     looked at the last value only, and with the item polled every minute a
     host hovering near the threshold opened and closed a problem on every

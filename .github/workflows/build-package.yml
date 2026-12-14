@@ -1,6 +1,6 @@
 name: Releases
 
-on: 
+on:
   push:
     branches: [ main ]
     tags:
@@ -14,14 +14,20 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Actions are pinned to full commit SHAs: this job holds a token with
+      # contents:write, and a moved tag would otherwise run unreviewed code.
       - name: Checkout code
-        uses: actions/checkout@v5
-      - name: Create artifact
-        uses: montudor/action-zip@v1
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          args: zip -X -r ${{ github.event.repository.name }}.${{ github.ref_name }}.zip . -x *.git*
+          persist-credentials: false
+      - name: Create artifact
+        # Plain zip from the runner image instead of a third-party action.
+        # The tag name is passed through env, never interpolated into the script.
+        env:
+          ZIP_NAME: ${{ github.event.repository.name }}.${{ github.ref_name }}.zip
+        run: zip -X -r "$ZIP_NAME" . -x '*.git*'
       - name: Upload binaries to release
-        uses: svenstaro/upload-release-action@v2
+        uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # 2.11.5
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
           file: ${{ github.event.repository.name }}.${{ github.ref_name }}.zip

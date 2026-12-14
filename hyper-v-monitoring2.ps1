@@ -1496,10 +1496,18 @@ function Get-VMDetailsById {
             throw "VM ID parameter is required"
         }
 
+        # The VM ID arrives from the Zabbix item key. Accept nothing but a GUID,
+        # so an unexpected value never reaches a cmdlet.
+        $parsedVmId = [guid]::Empty
+        if (-not [guid]::TryParse($VmId, [ref]$parsedVmId)) {
+            Write-DebugInfo "VM ID '$VmId' is not a GUID"
+            throw "VM ID is not a GUID"
+        }
+
         # Try to find the VM by ID
         $vm = $null
         try {
-            $vm = Get-VM -Id $VmId -ErrorAction Stop
+            $vm = Get-VM -Id $parsedVmId -ErrorAction Stop
             Write-DebugInfo "Found VM: $($vm.Name) with ID: $VmId"
         } catch {
             Write-DebugInfo "VM with ID $VmId not found: $($_.Exception.Message)"
