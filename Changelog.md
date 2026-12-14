@@ -1,5 +1,19 @@
 # Changelog
 
+- Unreleased
+  - The host memory pressure triggers no longer flap around 80% (#73). They
+    looked at the last value only, and with the item polled every minute a
+    host hovering near the threshold opened and closed a problem on every
+    crossing. They now fire when the pressure has stayed at or above the
+    threshold for a whole period: new macros
+    {$HYPERV.HOST.MEMORY.PRESSURE.WARN} (80), {$HYPERV.HOST.MEMORY.PRESSURE.HIGH}
+    (100) and {$HYPERV.HOST.MEMORY.PRESSURE.PERIOD} (10m). Thresholds and
+    trigger names are unchanged, so actions matching on them keep working.
+    Template-only change: re-import the host template, the script is not
+    affected.
+  - The 'Hyper-V Average memory pressure' item had the description of a CPU
+    counter; it now describes memory pressure.
+
 - 2026-12-11
   - Release v2.3.0
   - Replication alerts now say why. The script reads Hyper-V's replication

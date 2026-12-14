@@ -196,23 +196,35 @@ zabbix_export:
           history: 30d
           value_type: FLOAT
           units: '%'
-          description: 'The percentage of time spent by the processor in guest code.'
+          description: |
+            Average memory pressure of the Hyper-V Dynamic Memory Balancer: the memory the
+            VMs with dynamic memory demand, as a percentage of the memory available to them.
+            At 100 the VMs want all the memory the host can give them; above 100 they want
+            more than there is.
           tags:
             - tag: application
               value: 'Hyper-V Host'
           triggers:
             - uuid: 339d4fae480f4438ab07b02f8eab55fa
-              expression: 'last(/Template Windows Hyper-V Host 2/perf_counter_en[\Hyper-V Dynamic Memory Balancer(System Balancer)\Average Pressure,30])>=80 and last(/Template Windows Hyper-V Host 2/perf_counter_en[\Hyper-V Dynamic Memory Balancer(System Balancer)\Average Pressure,30])<100'
+              expression: 'min(/Template Windows Hyper-V Host 2/perf_counter_en[\Hyper-V Dynamic Memory Balancer(System Balancer)\Average Pressure,30],{$HYPERV.HOST.MEMORY.PRESSURE.PERIOD})>={$HYPERV.HOST.MEMORY.PRESSURE.WARN} and min(/Template Windows Hyper-V Host 2/perf_counter_en[\Hyper-V Dynamic Memory Balancer(System Balancer)\Average Pressure,30],{$HYPERV.HOST.MEMORY.PRESSURE.PERIOD})<{$HYPERV.HOST.MEMORY.PRESSURE.HIGH}'
               name: 'Hyper-V Host Memory pressure 80-100%'
               opdata: 'Memory ({ITEM.LASTVALUE1} {ITEM.VALUE1})'
               priority: WARNING
+              description: |
+                Memory pressure has stayed at or above {$HYPERV.HOST.MEMORY.PRESSURE.WARN}% (and
+                below {$HYPERV.HOST.MEMORY.PRESSURE.HIGH}%) for {$HYPERV.HOST.MEMORY.PRESSURE.PERIOD}.
+                The name keeps the default thresholds so actions matching on it keep working.
             - uuid: 46ec6d4317484e3d8e1f5a35386e6d2e
-              expression: 'last(/Template Windows Hyper-V Host 2/perf_counter_en[\Hyper-V Dynamic Memory Balancer(System Balancer)\Average Pressure,30])>=100'
+              expression: 'min(/Template Windows Hyper-V Host 2/perf_counter_en[\Hyper-V Dynamic Memory Balancer(System Balancer)\Average Pressure,30],{$HYPERV.HOST.MEMORY.PRESSURE.PERIOD})>={$HYPERV.HOST.MEMORY.PRESSURE.HIGH}'
               name: 'Hyper-V Host Memory pressure 100%'
               opdata: 'Memory ({ITEM.LASTVALUE1} {ITEM.VALUE1})'
               priority: HIGH
+              description: |
+                Memory pressure has stayed at or above {$HYPERV.HOST.MEMORY.PRESSURE.HIGH}% for
+                {$HYPERV.HOST.MEMORY.PRESSURE.PERIOD}.
+                The name keeps the default threshold so actions matching on it keep working.
             - uuid: 3c20f00e923d4a909545b5714de6121d
-              expression: 'last(/Template Windows Hyper-V Host 2/perf_counter_en[\Hyper-V Dynamic Memory Balancer(System Balancer)\Average Pressure,30])<80'
+              expression: 'max(/Template Windows Hyper-V Host 2/perf_counter_en[\Hyper-V Dynamic Memory Balancer(System Balancer)\Average Pressure,30],{$HYPERV.HOST.MEMORY.PRESSURE.PERIOD})<{$HYPERV.HOST.MEMORY.PRESSURE.WARN}'
               name: 'Hyper-V Host Memory pressure <80%'
               opdata: 'Memory ({ITEM.LASTVALUE1} {ITEM.VALUE1})'
               status: DISABLED
@@ -1237,6 +1249,22 @@ zabbix_export:
         - tag: target
           value: hyper-v-host
       macros:
+        - macro: '{$HYPERV.HOST.MEMORY.PRESSURE.WARN}'
+          value: '80'
+          description: |
+            Host memory pressure in percent from which the warning trigger fires.
+            Keep it below {$HYPERV.HOST.MEMORY.PRESSURE.HIGH}.
+        - macro: '{$HYPERV.HOST.MEMORY.PRESSURE.HIGH}'
+          value: '100'
+          description: |
+            Host memory pressure in percent from which the high severity trigger fires.
+        - macro: '{$HYPERV.HOST.MEMORY.PRESSURE.PERIOD}'
+          value: 10m
+          description: |
+            How long memory pressure has to stay at or above a threshold before the
+            trigger fires. The triggers use the lowest value in this period, so a single
+            sample below the threshold resets it. With the 1 minute item interval, 1m
+            comes close to the old behaviour of alerting on a single sample.
         - macro: '{$VM.REPLICATION.LAG.MAX}'
           value: 1h
           description: |

@@ -355,6 +355,14 @@ The fragmentation and dynamic disk allocation triggers work the same way:
 `{$VM.DISK.FRAGMENTATION.WARN}` / `.AVERAGE` / `.HIGH` (default `20` / `50` / `80`
 percent) and `{$VM.DISK.ALLOCATED.WARN}` / `.FULL` (default `80` / `99` percent).
 
+**`Hyper-V Host Memory pressure 80-100%`** / **`100%`** on a host whose memory pressure
+hovers around the threshold.
+Both triggers fire only when the pressure stayed at or above the threshold for a whole
+`{$HYPERV.HOST.MEMORY.PRESSURE.PERIOD}` (default `10m`); a single sample below it
+resolves the problem. The thresholds are `{$HYPERV.HOST.MEMORY.PRESSURE.WARN}` and
+`{$HYPERV.HOST.MEMORY.PRESSURE.HIGH}` (default `80` / `100` percent). These macros
+belong to the host template, so set them on the Hyper-V host itself.
+
 ## Troubleshooting by error message
 
 **`Cannot inherit LLD rule with key "hyperv.discover.vms" ... because a host
