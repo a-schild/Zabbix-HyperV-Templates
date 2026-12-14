@@ -1,6 +1,7 @@
 # Changelog
 
-- Unreleased
+- 2026-12-14
+  - Release v2.4.0
   - Security: leave `UnsafeUserParameters` at `0` on the agent. Earlier
     instructions said to set it to `1`, which is not needed (the counters use
     the built-in perf_counter_en[] item) and lets anyone who can create an item
