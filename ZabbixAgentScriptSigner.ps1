@@ -54,10 +54,11 @@
         matching private key is then treated as a trusted publisher on this
         machine. (Root is required here only because the certificate is
         self-signed and is therefore its own CA.)
-      * The private key stays in Cert:\LocalMachine\My on this host. Anyone who
-        gains administrative/local access can use it to sign arbitrary scripts
-        that will pass AllSigned and appear trusted. The signature proves
-        nothing about identity - it is self-issued.
+      * The private key stays in Cert:\LocalMachine\My on this host. It is
+        created non-exportable, but anyone who gains administrative access
+        can still use it in place to sign arbitrary scripts that will pass
+        AllSigned and appear trusted. The signature proves nothing about
+        identity - it is self-issued.
       * -SetExecutionPolicy AllSigned changes policy for ALL PowerShell on the
         machine, which may block other unsigned scripts you rely on.
 
@@ -87,15 +88,17 @@ if (-not (Test-Path -LiteralPath $ScriptPath)) {
 }
 
 # 2. Reuse an existing signing certificate if one is already present
+#    Exact subject match: a wildcard match could pick up an unrelated
+#    certificate whose subject merely contains the same text.
 $cert = Get-ChildItem Cert:\LocalMachine\My -CodeSigningCert |
-    Where-Object { $_.Subject -like "*$CertSubject*" } |
+    Where-Object { $_.Subject -eq $CertSubject -and $_.HasPrivateKey -and $_.NotAfter -gt (Get-Date) } |
     Select-Object -First 1
 
 if (-not $cert) {
     Write-Host "Creating new self-signed code-signing certificate..." -ForegroundColor Yellow
     $cert = New-SelfSignedCertificate -Subject $CertSubject -Type CodeSigningCert `
         -CertStoreLocation Cert:\LocalMachine\My -KeyUsage DigitalSignature `
-        -KeyLength 4096 -NotAfter (Get-Date).AddYears(5)
+        -KeyLength 4096 -KeyExportPolicy NonExportable -NotAfter (Get-Date).AddYears(5)
     Write-Host "Certificate created. Thumbprint: $($cert.Thumbprint)" -ForegroundColor Green
 } else {
     Write-Host "Reusing existing certificate. Thumbprint: $($cert.Thumbprint)" -ForegroundColor Green
@@ -112,12 +115,20 @@ if ($TimestampServer) { $signParams['TimestampServer'] = $TimestampServer }
 Set-AuthenticodeSignature @signParams | Out-Null
 
 # 4. Verify the signature
+#    On the first run the new certificate is not trusted yet, so the status
+#    cannot be 'Valid' here (it is UnknownError: untrusted root). What must
+#    hold already is that the file is signed, unmodified, and signed by
+#    exactly this certificate. Otherwise stop before anything is added to the
+#    Root store. Step 7 checks for 'Valid' once the certificate is trusted.
 $signature = Get-AuthenticodeSignature -LiteralPath $ScriptPath
-if ($signature.Status -eq 'Valid') {
-    Write-Host "Signature OK: $($signature.SignerCertificate.Subject)" -ForegroundColor Green
-} else {
-    Write-Warning "Invalid signature: $($signature.Status)"
+$badStates = @('NotSigned', 'HashMismatch', 'NotSupportedFileFormat', 'Incompatible')
+if (($badStates -contains $signature.Status.ToString()) -or
+    -not $signature.SignerCertificate -or
+    $signature.SignerCertificate.Thumbprint -ne $cert.Thumbprint) {
+    Write-Error "Signing failed: $($signature.Status) - $($signature.StatusMessage). Certificate NOT imported." -ErrorAction Continue
+    exit 1
 }
+Write-Host "Script signed by $($signature.SignerCertificate.Subject) ($($cert.Thumbprint))" -ForegroundColor Green
 
 # 5. Export the public certificate to a temporary file
 $exportPath = Join-Path $env:TEMP 'zabbix-signing.cer'
@@ -136,6 +147,14 @@ Write-Host "Certificate imported into TrustedPublisher and Root stores." -Foregr
 
 # 7. Remove the temporary export file
 Remove-Item -LiteralPath $exportPath -Force
+
+# 7b. Now that the certificate is trusted, the signature must validate fully.
+$signature = Get-AuthenticodeSignature -LiteralPath $ScriptPath
+if ($signature.Status -eq 'Valid') {
+    Write-Host "Signature OK: $($signature.SignerCertificate.Subject)" -ForegroundColor Green
+} else {
+    Write-Warning "Signature still not valid after trusting the certificate: $($signature.Status) - $($signature.StatusMessage)"
+}
 
 # 8. Optionally enforce the AllSigned execution policy (affects the whole machine)
 if ($SetExecutionPolicy) {

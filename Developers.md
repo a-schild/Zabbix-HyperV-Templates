@@ -8,7 +8,10 @@
   
 - Put the file hyper-v.conf in C:\Program files\Zabbix Agent 2\zabbix_agentd.d
   Adjust the paths according to the previous step if needed
-  __Set UnsafeUserParameters=1 as the performance counters names have \\ in it
+  __Keep UnsafeUserParameters=0__. perf_counter_en[] is a built-in item, so the
+  backslashes in counter paths are not affected by it; the only UserParameter
+  argument is a VM GUID. With 1, the vmdetails[] key allows command injection
+  as the agent's service account.
 
 - The whole counter naming is a big mess in windows and even worse 
   when used via powershell.
